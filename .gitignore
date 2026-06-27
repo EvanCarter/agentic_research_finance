@@ -1,0 +1,12 @@
+# Secrets — never commit the real FRED key
+.env
+
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Agent runtime artifacts
+traces.db
+*.trace.json
