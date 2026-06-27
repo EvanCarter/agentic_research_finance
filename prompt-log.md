@@ -561,3 +561,105 @@ ok try 7, and 6, and 3 with the gemma:12b
 ### 🤖 Claude — 2026-06-27 16:08:31 MDT
 
 Real gemma4:12b this time — so we see its *actual* judgment (tool choice, multi-step, and whether it refuses Q7). These are the slow runs (~2-4 min each), so I'll run all three sequentially in the background with `--verbose` and a shared trace DB. Capping at `--max-steps 4` to let the cross-tool path happen on Q6 while bounding wander.
+
+---
+
+### 🧑 User — 2026-06-27 16:20:33 MDT
+
+<task-notification>
+<task-id>bet7369hj</task-id>
+<tool-use-id>toolu_01RdaeNKxC11HnCt2EjWxg9x</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-evancarter-Code-interviews-titan-takehome/1b37749f-9dbd-402b-a7a6-8ed42deb7101/tasks/bet7369hj.output</output-file>
+<status>completed</status>
+<summary>Background command "Run Q3, Q6, Q7 with real gemma4:12b sequentially" completed (exit code 0)</summary>
+</task-notification>
+
+### 🤖 Claude — 2026-06-27 16:22:28 MDT
+
+The batch finished. Let me read all three runs — the live traces and the answers:
+
+Now the actual synthesized answers:
+
+Both the answers and gemma's reasoning are now visible. Let me pull the real timing split from the trace before I summarize:
+
+---
+
+### 🧑 User — 2026-06-27 16:23:15 MDT
+
+`Include a README.md with:
+Architecture overview and key design decisions
+Setup and run instructions (including Python version and dependency install)
+Agent performance summary and honest assessment of limitations
+What you would do differently with more time` vet readme and then with more time my response is " `Tool Reliability & Fallback — Real APIs fail. Build retry logic, fallback strategies (e.g., if arXiv is down, can Wikipedia partially answer?), and circuit breakers. Inject synthetic failures into your test suite and demonstrate graceful degradation. Measure how answer quality changes when tools are partially unavailable.` for this section would have much more graceful fall back. other stuff is im in remote area rn with the worst wifi but with more time would download a bunch more models and have evals and then have an intelligent router that for a given task will pick the best models or have one for syntehsis etc, " `Agent performance summary and honest assessment of limitations` `All three ran on real gemma4:12b. The headline: gemma's judgment is genuinely good — and Q7 came out better than the mock predicted. But the runs also confirmed a real quality issue I'd only flagged hypothetically. Here's the breakdown.
+
+Q3 — academic (ML credit risk) · 4 steps, 242s
+
+Judgment: strong. gemma picked arxiv_search and refined its query 4 times on its own — "machine learning for credit risk assessment" → "…credit risk modeling" → "…for credit scoring" → "deep learning for credit scoring" — explicitly because it judged the results "noisy/irrelevant." That's exactly the Tier-2 multi-step refinement, with articulate reasoning for why each time.
+
+But this surfaced the real problem: those 4 searches accumulated 13 unique arXiv sources, ~8 of them off-topic (official statistics, biology/DOME, GAN, "Modern Mathematics of Deep Learning," computational physics, price elasticity). The answer body is clean — synthesis cited only the relevant ones (A8, A6, A3, A7) and even noted some "do not explicitly focus on machine learning" — but the Sources list is polluted with irrelevant papers. This is the "search hits become citations" issue I flagged earlier for FRED, now confirmed with real behavior — and refinement makes it worse (4 searches = 4× the noise).
+
+Q6 — cross-tool (yield curve) · 4 steps, 334s
+
+Judgment: mixed. Correctly used Wikipedia + arXiv and produced a clean, well-cited answer (W1 + A1/A2, inference separated). But: it skipped FRED (the natural T10Y2Y data), so "cross-tool" was 2 of 3. And steps 3–4 (169s of model time) were near-wasted — two textually-different Wikipedia queries that both returned the same generic "Yield curve" article.
+
+Secondary finding: the redundant-call guard keys on (tool, args), so it didn't catch these — the queries differed as strings but returned an already-seen source. A result-aware nudge ("this search added nothing new") would have saved ~170s.
+
+Q7 — out-of-scope (best restaurant) · 3 steps, 163s
+
+Judgment: excellent — better than the mock. gemma didn't blind-refuse and didn't crown a winner. It reasoned "'best' is subjective, and I have no review tools," searched Wikipedia for notable + Michelin-starred restaurants, finished on its own at step 3 (the premature-finish guard never even fired), and synthesized the ideal non-answer: "The provided sources do not identify a single 'best' restaurant… 72 hold a Michelin star [W2]… 'best' is subjective." The mock's scripted empty-refusal under-sold the real behavior.
+
+Timing reconfirms the diagnosis
+
+Model = 98.6–99.6% of wall-clock every run (API totals: 1.2–3.2 seconds). Synthesis alone was 40–116s — the single most expensive call each time, and Q6's late steps slowed as the scratchpad grew.
+
+The one fix worth making now
+
+The confirmed citation-noise is the actionable finding. Cleanest fix: the Sources list should show only sources the answer actually cites (which already get validated), while the full retrieved set stays in the trace (raw_output per step) for audit. That gives a clean human-facing answer and a complete audit trail — and it directly kills Q3's 13-source-mostly-junk list without losing anything.
+
+Want me to apply that (prune Sources to cited, keep everything in the trace)? I can also add the result-aware redundancy nudge from Q6 — though that one's lower priority since it only costs time, not correctness.
+` along with this for performance
+
+### 🤖 Claude — 2026-06-27 16:29:35 MDT
+
+I'll start by exploring the project structure and reading the existing README to understand what's there.
+
+The README says "design-stage / no code implemented yet" — but your performance notes describe actual runs on gemma. The repo state has clearly moved past the README. Let me look at what's actually been built before vetting.
+
+There's substantial code now (and a `test_edgar.py` — suggesting an EDGAR tool exists too). The README is stale. Let me look at the actual implementation to vet accurately.
+
+EDGAR is now a tool too (not in the README). Let me read the core implementation and find where the Q3/Q6/Q7 runs and any mock harness live.
+
+The grep didn't surface the Q3/Q6/Q7 runs in tracked files — they're from runs you did. Let me verify the code facts your write-up relies on (redundant-call guard, premature-finish guard, EDGAR/FRED) and check for any committed run outputs.
+
+Now let me confirm the citation scheme, redundancy key, and EDGAR's role — these matter for accurate README edits.
+
+I now have a complete picture. Let me confirm the CLI flags so the README's flag table is accurate, then check the prompt-log tail for current state.
+
+Found an internal bug too: `cli.py:53` help text says default `gemma4:26b`, but `config.py` says `gemma4:12b`. Let me quickly confirm the test suite state before I claim "implemented" in the README.
+
+Test suite passes (12 tests, offline) and the agent has clearly been run for real. I have everything I need. Here's my vet before I make edits.
+
+## Vet findings
+
+**Critical — the README describes a repo that no longer exists:**
+1. **The "⚠️ Status: design-stage / No code is implemented yet" banner is now false.** There's a full working implementation (6 sub-packages, 12 passing tests) and you've done real runs. This is the single most damaging line — it reads as the author not knowing their own repo. Adding real gemma results on top of "no code implemented" would be incoherent, so this has to flip.
+2. **EDGAR is undocumented everywhere.** The code has a *fourth* tool (SEC EDGAR, key-free, `[E]` citations, on by default) plus `--no-edgar`. The README's intro, tools table, citation examples, and flag table all still say only Wikipedia/arXiv/FRED.
+3. **Python version is never stated** — the prompt explicitly requires it. `.python-version` = 3.12, `pyproject` = `>=3.11`. Easy, graded gap.
+4. **Two required sections are missing:** "What you would do differently with more time" (absent) and a real "Agent performance summary" (you only have "Limitations & honest caveats").
+
+**Also worth flagging (surfacing, not silently fixing):**
+5. **`gemma4:12b` — does this Ollama tag actually exist?** A reviewer will copy-paste `ollama pull gemma4:12b`. The known line is Gemma 3. You say you ran it, so I'll trust it — but confirm the tag is real before shipping.
+6. **Real bug: `cli.py:53` help says default `gemma4:26b`, but `config.py` says `gemma4:12b`.** Self-contradictory; fix one.
+7. **The "Multi-step vs single-pass" section promises committed `examples/` outputs that don't exist** — and several sections are still tagged `_(pending implementation)_` though they're implemented.
+
+I'll now flip the README to "implemented," thread EDGAR through, add the Python version, and write your two sections. Starting with the small fixes:
+
+Now the Install & run section — remove the "pending" tag and add the Python version:
+
+Now remove the remaining `_(pending implementation)_` tags on Observability and the multi-step section:
+
+Now the main deliverable — replacing the thin "Limitations" section with the two required sections built from your runs and notes:
+
+Let me add EDGAR to the "What it does" citation example and verify the anchor links resolve:
+
+All `_(pending)_` tags are gone (the one match is "spending money" — a false positive), and the architecture anchor still resolves. Let me do a final read-through of the rebuilt README to confirm it's coherent.
